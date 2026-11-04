@@ -99,12 +99,33 @@
       return '<div class="vers-card"><h3>'+safe(x.j.name)+'</h3>'+(risk?'<div class="vers-risk">'+risk+'</div>':'')+'<div class="vers-muted">Qualified ('+x.qualified.length+'): '+names(x.qualified)+'</div><div class="vers-muted">In training ('+x.training.length+'): '+names(x.training)+'</div><div class="vers-muted">Training targets ('+x.target.length+'): '+names(x.target)+'</div></div>';
     }).join('')||'<div class="empty">Add jobs to see your training gaps.</div>';
   }
+
+  function syncShiftOverview(){
+    const countCovered=$('#coveredCount'),countUncovered=$('#uncoveredCount'),list=$('#coverageList');
+    if(!countCovered||!countUncovered||!list)return;
+    const missing=todaysAbsences(),coverage=plan();
+    const outcomes=missing.map(m=>{
+      const job=assignedJob(m);
+      const replacement=job?choices(job,m,coverage).find(x=>x.id===coverage[m.id]):null;
+      const options=job?choices(job,m,coverage):[];
+      return {m,job,replacement,options};
+    });
+    countCovered.textContent=outcomes.filter(x=>x.replacement).length;
+    countUncovered.textContent=outcomes.filter(x=>!x.replacement).length;
+    list.innerHTML=outcomes.length?outcomes.map(({m,job,replacement,options})=>
+      '<div class="coverage-card"><div><b>'+safe(job?.name||m.job||'Unassigned job')+'</b><div class="muted small">'+safe(m.name)+' · '+safe(statusOf(m.id))+'</div></div><div class="'+(replacement?'vers-confirm':'vers-alert')+'">'+
+      (replacement?'Qualified coverage: '+safe(replacement.name):options.length?options.length+' qualified option(s) · not assigned':'No qualified coverage available')+
+      '</div></div>'
+    ).join(''):'<div class="muted small">Full crew present. No coverage changes needed.</div>';
+    const note=$('#shiftOverview .panel-title .muted.small');
+    if(note)note.textContent='Skills-based coverage · '+new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+  }
   function renderVersatility(){
     importTeamJobs();
     const qualifiedWorkers=roster().filter(m=>data.jobs.some(j=>skill(m,j)==='qualified')).length;
     const atRisk=data.jobs.filter(j=>roster().filter(m=>skill(m,j)==='qualified').length<2).length;
     $('#versStats').innerHTML='<div class="vers-stat"><b>'+data.jobs.length+'</b><span>Jobs tracked</span></div><div class="vers-stat"><b>'+qualifiedWorkers+'</b><span>Workers with skills</span></div><div class="vers-stat"><b>'+atRisk+'</b><span>Jobs needing backup</span></div>';
-    renderCatalog();renderMembers();renderCoverage();renderTraining();
+    renderCatalog();renderMembers();renderCoverage();renderTraining();syncShiftOverview();
   }
   window.addVersJob=function(){
     const el=$('#versNewJob'),name=cleanName(el.value);
