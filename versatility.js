@@ -94,7 +94,7 @@
       return {j,qualified,training,target};
     }).sort((a,b)=>a.qualified.length-b.qualified.length||a.j.name.localeCompare(b.j.name));
     $('#versTraining').innerHTML=jobs.map(x=>{
-      const risk=x.qualified.length===0?'No qualified workers':x.qualified.length===1?'Only one qualified worker':'';
+      const risk=x.qualified.length===0?'No qualifications recorded':x.qualified.length===1?'Only one qualified worker recorded':'';
       const names=arr=>arr.length?arr.map(m=>safe(m.name)).join(', '):'None';
       return '<div class="vers-card"><h3>'+safe(x.j.name)+'</h3>'+(risk?'<div class="vers-risk">'+risk+'</div>':'')+'<div class="vers-muted">Qualified ('+x.qualified.length+'): '+names(x.qualified)+'</div><div class="vers-muted">In training ('+x.training.length+'): '+names(x.training)+'</div><div class="vers-muted">Training targets ('+x.target.length+'): '+names(x.target)+'</div></div>';
     }).join('')||'<div class="empty">Add jobs to see your training gaps.</div>';
@@ -146,7 +146,7 @@
   window.editVersSkills=function(id){
     const m=getMember(id);if(!m)return;
     if(!data.jobs.length)return alert('Add at least one job first.');
-    const html='<p class="vers-muted">Mark Qualified only after confirming the worker can perform the job independently. Training and Target do not qualify for coverage.</p><div class="vers-edit-grid">'+data.jobs.map(j=>'<div class="vers-edit-row"><label for="versSkill_'+j.id+'">'+safe(j.name)+'</label><select id="versSkill_'+j.id+'" data-vers-job="'+j.id+'"><option value="" '+(!skill(m,j)?'selected':'')+'>Not trained</option><option value="target" '+(skill(m,j)==='target'?'selected':'')+'>Training goal</option><option value="training" '+(skill(m,j)==='training'?'selected':'')+'>In training</option><option value="qualified" '+(skill(m,j)==='qualified'?'selected':'')+'>Qualified</option></select></div>').join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersSkills(\''+id+'\')">Save Skills</button></div>';
+    const html='<p class="vers-muted">Mark Qualified only after confirming the worker can perform the job independently. Training and Target do not qualify for coverage.</p><div class="vers-edit-grid">'+data.jobs.map(j=>'<div class="vers-edit-row"><label for="versSkill_'+j.id+'">'+safe(j.name)+'</label><select id="versSkill_'+j.id+'" data-vers-job="'+j.id+'"><option value="" '+(!skill(m,j)?'selected':'')+'>Not recorded</option><option value="target" '+(skill(m,j)==='target'?'selected':'')+'>Training goal</option><option value="training" '+(skill(m,j)==='training'?'selected':'')+'>In training</option><option value="qualified" '+(skill(m,j)==='qualified'?'selected':'')+'>Qualified</option></select></div>').join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersSkills(\''+id+'\')">Save Skills</button></div>';
     openModal('Versatility · '+m.name,html);
   };
   window.saveVersSkills=function(id){
@@ -173,7 +173,7 @@
     const rows=[['Team Member','Crew','Current Station','Job','Qualification']];
     roster().forEach(m=>data.jobs.forEach(j=>{
       const s=skill(m,j);
-      rows.push([m.name,crewLabel(m.crew),m.job||'',j.name,s==='qualified'?'Qualified':s==='training'?'In training':s==='target'?'Training goal':'Not trained']);
+      rows.push([m.name,crewLabel(m.crew),m.job||'',j.name,s==='qualified'?'Qualified':s==='training'?'In training':s==='target'?'Training goal':'Not recorded']);
     }));
     downloadBlob(makeCSV(rows),'rotation-versatility-matrix.csv','text/csv');
   };
