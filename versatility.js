@@ -14,14 +14,14 @@
   function cleanName(x){return String(x||'').trim().replace(/\s+/g,' ');}
   function same(a,b){return cleanName(a).toLowerCase()===cleanName(b).toLowerCase();}
   function safe(x){return escapeHtml(x);}
-  function roster(){return team.filter(m=>m.active!==false);}
+  function roster(){return team.filter(m=>m.active!==false && m.crew!=='B' && m.crew!=='C');}
   function statusOf(id){let a={};try{a=JSON.parse(localStorage.getItem(ATTENDANCE_KEY)||'{}')||{};}catch(e){}return a[today()]?.[id]||'Present';}
   function available(m){return m.active!==false&&statusOf(m.id)==='Present'&&!activeBreaks[m.id];}
   function assignedJob(m){return data.jobs.find(j=>same(j.name,m.job));}
   function skill(m,j){return data.skills[m.id]?.[j.id]||'';}
   function importTeamJobs(){
     let changed=false;
-    team.forEach(m=>{
+    roster().forEach(m=>{
       const name=cleanName(m.job);
       if(name&&!data.jobs.some(j=>same(j.name,name))&&!data.ignoredJobs.some(j=>same(j,name))){
         data.jobs.push({id:crypto.randomUUID(),name});changed=true;
@@ -369,7 +369,7 @@
   installStrengthRatingV2();
   const versVersion=document.createElement('div');
   versVersion.className='vers-muted';
-  versVersion.textContent='Strength Editor v5 · Save confirmation enabled';
+  versVersion.textContent='Strength Editor v6 · Home crew only · Save confirmation enabled';
   sec.querySelector('.panel-title')?.appendChild(versVersion);
   renderVersatility();
 })();
