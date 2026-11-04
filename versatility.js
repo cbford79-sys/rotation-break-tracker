@@ -185,5 +185,136 @@
   const previousRender=render;
   render=function(){previousRender();renderVersatility();};
   $('#versNewJob').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addVersJob();}});
+  function installStrengthRatingV2(){
+  // Preserve previous assessments without falsely labeling a training goal as an ability.
+  let migrated=false;
+  Object.values(data.skills).forEach(skills=>{
+    if(!skills||typeof skills!=='object')return;
+    Object.keys(skills).forEach(id=>{
+      const old=skills[id],next=old==='qualified'?4:old==='training'?2:old;
+      if(next!==old){skills[id]=next;migrated=true;}
+    });
+  });
+  if(migrated)persist();
+  skill=function(m,j){return data.skills[m.id]?.[j.id]??'';};
+  function strength(m,j){
+    const n=Number(skill(m,j));
+    return Number.isInteger(n)&&n>=1&&n<=5?n:0;
+  }
+  function label(n){
+    return {1:'Beginner',2:'Learning',3:'Developing',4:'Proficient',5:'Very proficient'}[n]||'Not rated';
+  }
+  function canCover(m,j){return strength(m,j)>=4;}
+  function ratingOptions(value){
+    const current=String(value??'');
+    return [['','Not rated'],['target','Training goal (not rated)'],['1','1 - Beginner'],['2','2 - Learning'],['3','3 - Developing'],['4','4 - Proficient'],['5','5 - Very proficient']]
+      .map(([value,text])=>'<option value="'+value+'" '+(current===value?'selected':'')+'>'+text+'</option>').join('');
+  }
+  style.textContent+='#versatility .vers-job-matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:14px}#versatility .vers-strength-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding:9px 0}#versatility .vers-strength{font-size:.76rem;white-space:nowrap;font-weight:900;border-radius:999px;padding:6px 9px;background:#334155;color:#e2e8f0}#versatility .vers-strength.s4,#versatility .vers-strength.s5{background:#14532d;color:#bbf7d0}#versatility .vers-strength.s1,#versatility .vers-strength.s2,#versatility .vers-strength.s3{background:#78350f;color:#fde68a}#versatility .vers-skill-note{line-height:1.6;margin-bottom:12px}';
+  $('#versMembers').insertAdjacentHTML('beforebegin','<h3>Strength by Job</h3><p class="vers-muted vers-skill-note">1 Beginner · 2 Learning · 3 Developing · 4 Proficient · 5 Very proficient. Levels 4–5 may be considered for independent coverage only with official qualification and supervisor approval.</p><div id="versByJob" class="vers-job-matrix"></div>');
+  function renderByJob(){
+    $('#versByJob').innerHTML=data.jobs.map(j=>{
+      const entries=roster().map(m=>({m,n:strength(m,j),goal:skill(m,j)==='target'}))
+        .filter(x=>x.n||x.goal).sort((a,b)=>b.n-a.n||a.m.name.localeCompare(b.m.name));
+      const rows=entries.map(({m,n,goal})=>
+        '<div class="vers-strength-row"><span><b>'+safe(m.name)+'</b><div class="vers-muted">'+safe(crewLabel(m.crew))+'</div></span><span class="vers-strength '+(n?'s'+n:'')+'">'+(goal?'Training goal':n+'/5 · '+label(n))+'</span></div>'
+      ).join('')||'<div class="vers-muted">No ratings recorded yet.</div>';
+      return '<div class="vers-card"><div class="vers-row"><h3>'+safe(j.name)+'</h3><button class="secondary" onclick="editVersJobRatings(&quot;'+j.id+'&quot;)">Rate Team</button></div>'+rows+'</div>';
+    }).join('')||'<div class="empty">Add a job or station to begin rating your team.</div>';
+  }
+  renderMembers=function(){
+    $('#versMembers').innerHTML=roster().map(m=>{
+      const entries=data.jobs.map(j=>({j,n:strength(m,j),goal:skill(m,j)==='target'}))
+        .filter(x=>x.n||x.goal).sort((a,b)=>b.n-a.n||a.j.name.localeCompare(b.j.name));
+      const tags=entries.map(({j,n,goal})=>
+        '<span class="vers-tag '+(goal?'target':n>=4?'ready':'learning')+'">'+safe(j.name)+': '+(goal?'Goal':n+'/5')+'</span>'
+      ).join('');
+      return '<div class="vers-card"><div class="vers-row"><h3>'+safe(m.name)+'</h3><span class="vers-muted">'+safe(crewLabel(m.crew))+'</span></div><div class="vers-muted">Currently assigned: '+safe(m.job||'Not assigned')+'</div><div class="vers-tags">'+(tags||'<span class="vers-muted">No strength ratings recorded</span>')+'</div><button class="secondary" onclick="editVersSkills(&quot;'+m.id+'&quot;)">Edit Strengths</button></div>';
+    }).join('')||'<div class="empty">Add workers under Manage to track versatility.</div>';
+  };
+  choices=function(job,m,coverage){
+    const used=new Set(Object.entries(coverage).filter(([absentId])=>absentId!==m.id&&todaysAbsences().some(x=>x.id===absentId)).map(([,workerId])=>workerId));
+    return roster().filter(x=>x.id!==m.id&&available(x)&&!used.has(x.id)&&canCover(x,job))
+      .sort((a,b)=>strength(b,job)-strength(a,job)||
+        (same(a.job,job.name)?0:!cleanName(a.job)?1:2)-(same(b.job,job.name)?0:!cleanName(b.job)?1:2)||
+        a.name.localeCompare(b.name));
+  };
+  renderCoverage=function(){
+    const absent=todaysAbsences(),coverage=plan();
+    if(!absent.length){$('#versCoverage').innerHTML='<div class="vers-confirm">Everyone on the active roster is marked present. No absence coverage needed.</div>';return;}
+    $('#versCoverage').innerHTML=absent.map(m=>{
+      const job=assignedJob(m);
+      if(!job)return '<div class="vers-card"><b>'+safe(m.name)+'</b> · '+safe(statusOf(m.id))+'<div class="vers-alert">No matching job in the catalog for '+safe(m.job||'this worker')+'.</div></div>';
+      const candidates=choices(job,m,coverage),selected=coverage[m.id]||'',replacement=candidates.find(x=>x.id===selected);
+      const opts='<option value="">Choose proficient coverage...</option>'+candidates.map(x=>'<option value="'+x.id+'" '+(selected===x.id?'selected':'')+'>'+safe(x.name)+' · '+strength(x,job)+'/5 · '+safe(x.job||'Unassigned')+'</option>').join('');
+      const current=replacement?'<div class="vers-confirm">Covered by '+safe(replacement.name)+' · '+strength(replacement,job)+'/5</div>'+(!same(replacement.job,job.name)&&replacement.job?'<div class="vers-alert">Reassigned from '+safe(replacement.job)+'. Review coverage for that station too.</div>':''):selected?'<div class="vers-alert">Previous coverage is no longer available or proficient. Choose another.</div>':'';
+      return '<div class="vers-card"><div class="vers-row"><h3>'+safe(job.name)+'</h3><span class="vers-tag">'+safe(statusOf(m.id))+'</span></div><div class="vers-muted">Absent: '+safe(m.name)+'</div>'+current+'<select class="vers-select" aria-label="Coverage for '+safe(m.name)+'" onchange="assignVersCover(&quot;'+m.id+'&quot;,this.value)">'+opts+'</select>'+(candidates.length?'':'<div class="vers-alert">No available workers rated 4–5. Confirm qualifications and training needs.</div>')+'</div>';
+    }).join('');
+  };
+  renderTraining=function(){
+    const jobs=data.jobs.map(j=>({
+      j,ready:roster().filter(m=>canCover(m,j)),
+      learning:roster().filter(m=>strength(m,j)>=1&&strength(m,j)<=3),
+      goals:roster().filter(m=>skill(m,j)==='target')
+    })).sort((a,b)=>a.ready.length-b.ready.length||a.j.name.localeCompare(b.j.name));
+    $('#versTraining').innerHTML=jobs.map(x=>{
+      const risk=x.ready.length===0?'No proficient workers recorded':x.ready.length===1?'Only one proficient worker recorded':'';
+      const names=arr=>arr.length?arr.map(m=>safe(m.name)+' ('+strength(m,x.j)+'/5)').join(', '):'None';
+      return '<div class="vers-card"><h3>'+safe(x.j.name)+'</h3>'+(risk?'<div class="vers-risk">'+risk+'</div>':'')+'<div class="vers-muted">Proficient 4–5 ('+x.ready.length+'): '+names(x.ready)+'</div><div class="vers-muted">Developing 1–3 ('+x.learning.length+'): '+names(x.learning)+'</div><div class="vers-muted">Training goals ('+x.goals.length+'): '+(x.goals.length?x.goals.map(m=>safe(m.name)).join(', '):'None')+'</div></div>';
+    }).join('')||'<div class="empty">Add jobs to see training gaps.</div>';
+  };
+  renderVersatility=function(){
+    importTeamJobs();
+    const rated=roster().filter(m=>data.jobs.some(j=>strength(m,j)>0)).length;
+    const atRisk=data.jobs.filter(j=>roster().filter(m=>canCover(m,j)).length<2).length;
+    $('#versStats').innerHTML='<div class="vers-stat"><b>'+data.jobs.length+'</b><span>Jobs tracked</span></div><div class="vers-stat"><b>'+rated+'</b><span>Workers rated</span></div><div class="vers-stat"><b>'+atRisk+'</b><span>Jobs needing backup</span></div>';
+    renderCatalog();renderByJob();renderMembers();renderCoverage();renderTraining();syncShiftOverview();
+  };
+  window.editVersJobRatings=function(id){
+    const j=data.jobs.find(x=>x.id===id);if(!j)return;
+    const rows=roster().map(m=>'<div class="vers-edit-row"><label for="versWorker_'+m.id+'">'+safe(m.name)+'</label><select id="versWorker_'+m.id+'" data-vers-worker="'+m.id+'">'+ratingOptions(skill(m,j))+'</select></div>').join('');
+    openModal('Job Strength · '+j.name,'<p class="vers-muted">Rate each person from 1 to 5 on '+safe(j.name)+'. Levels 4–5 require independent proficiency and official authorization for coverage.</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersJobRatings(&quot;'+id+'&quot;)">Save Ratings</button></div>');
+  };
+  window.saveVersJobRatings=function(id){
+    if(!data.jobs.some(j=>j.id===id))return;
+    $('#modalContent [data-vers-worker]').forEach(el=>{
+      const m=getMember(el.dataset.versWorker);if(!m)return;
+      data.skills[m.id]=data.skills[m.id]||{};
+      if(el.value==='target')data.skills[m.id][id]='target';
+      else if(/^[1-5]$/.test(el.value))data.skills[m.id][id]=Number(el.value);
+      else delete data.skills[m.id][id];
+    });
+    persist();closeModal();renderVersatility();
+  };
+  window.editVersSkills=function(id){
+    const m=getMember(id);if(!m)return;
+    if(!data.jobs.length)return alert('Add at least one job first.');
+    const rows=data.jobs.map(j=>'<div class="vers-edit-row"><label for="versSkill_'+j.id+'">'+safe(j.name)+'</label><select id="versSkill_'+j.id+'" data-vers-job="'+j.id+'">'+ratingOptions(skill(m,j))+'</select></div>').join('');
+    openModal('Strength Levels · '+m.name,'<p class="vers-muted">1 Beginner · 2 Learning · 3 Developing · 4 Proficient · 5 Very proficient. Keep training goals unrated until ability is assessed.</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersSkills(&quot;'+id+'&quot;)">Save Strengths</button></div>');
+  };
+  window.saveVersSkills=function(id){
+    const m=getMember(id);if(!m)return;
+    const result={};
+    $('#modalContent [data-vers-job]').forEach(el=>{
+      if(el.value==='target')result[el.dataset.versJob]='target';
+      else if(/^[1-5]$/.test(el.value))result[el.dataset.versJob]=Number(el.value);
+    });
+    data.skills[id]=result;persist();closeModal();renderVersatility();
+  };
+  window.exportVersatilityCSV=function(){
+    const rows=[['Team Member','Crew','Current Station','Job','Strength (1-5)','Level','Suggested for independent coverage']];
+    roster().forEach(m=>data.jobs.forEach(j=>{
+      const n=strength(m,j);
+      rows.push([m.name,crewLabel(m.crew),m.job||'',j.name,n||'',skill(m,j)==='target'?'Training goal':label(n),canCover(m,j)?'Yes':'No']);
+    }));
+    downloadBlob(makeCSV(rows),'rotation-versatility-matrix.csv','text/csv');
+  };
+  exportBackup=function(){
+    let attendance={};
+    try{attendance=JSON.parse(localStorage.getItem(ATTENDANCE_KEY)||'{}')||{};}catch(e){}
+    downloadBlob(JSON.stringify({version:11,team,breaks,activeBreaks,repairs,attendance,versatility:data},null,2),'rotation-break-backup.json','application/json');
+  };
+}
+  installStrengthRatingV2();
   renderVersatility();
 })();
