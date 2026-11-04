@@ -270,38 +270,89 @@
     $('#versStats').innerHTML='<div class="vers-stat"><b>'+data.jobs.length+'</b><span>Jobs tracked</span></div><div class="vers-stat"><b>'+rated+'</b><span>Workers rated</span></div><div class="vers-stat"><b>'+atRisk+'</b><span>Jobs needing backup</span></div>';
     renderCatalog();renderByJob();renderMembers();renderCoverage();renderTraining();syncShiftOverview();
   };
-  window.editVersJobRatings=function(id){
-    const j=data.jobs.find(x=>x.id===id);if(!j)return;
-    const rows=roster().map(m=>'<div class="vers-edit-row"><label for="versWorker_'+m.id+'">'+safe(m.name)+'</label><select id="versWorker_'+m.id+'" data-vers-worker="'+m.id+'">'+ratingOptions(skill(m,j))+'</select></div>').join('');
-    openModal('Job Strength · '+j.name,'<p class="vers-muted">Rate each person from 1 to 5 on '+safe(j.name)+'. Levels 4–5 require independent proficiency and official authorization for coverage.</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersJobRatings(&quot;'+id+'&quot;)">Save Ratings</button></div>');
-  };
-  window.saveVersJobRatings=function(id){
-    if(!data.jobs.some(j=>j.id===id))return;
-    $$('#modalContent [data-vers-worker]').forEach(el=>{
-      const m=getMember(el.dataset.versWorker);if(!m)return;
-      data.skills[m.id]=data.skills[m.id]||{};
-      if(el.value==='target')data.skills[m.id][id]='target';
-      else if(/^[1-5]$/.test(el.value))data.skills[m.id][id]=Number(el.value);
-      else delete data.skills[m.id][id];
-    });
-    persist();closeModal();renderVersatility();
-  };
-  window.editVersSkills=function(id){
-    const m=getMember(id);if(!m)return;
-    if(!data.jobs.length)return alert('Add at least one job first.');
-    const rows=data.jobs.map(j=>'<div class="vers-edit-row"><label for="versSkill_'+j.id+'">'+safe(j.name)+'</label><select id="versSkill_'+j.id+'" data-vers-job="'+j.id+'">'+ratingOptions(skill(m,j))+'</select></div>').join('');
-    openModal('Strength Levels · '+m.name,'<p class="vers-muted">1 Beginner · 2 Learning · 3 Developing · 4 Proficient · 5 Very proficient. Keep training goals unrated until ability is assessed.</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="saveVersSkills(&quot;'+id+'&quot;)">Save Strengths</button></div>');
-  };
-  window.saveVersSkills=function(id){
-    const m=getMember(id);if(!m)return;
-    const result={};
-    $$('#modalContent [data-vers-job]').forEach(el=>{
-      if(el.value==='target')result[el.dataset.versJob]='target';
-      else if(/^[1-5]$/.test(el.value))result[el.dataset.versJob]=Number(el.value);
-    });
-    data.skills[id]=result;persist();closeModal();renderVersatility();
-  };
-  window.exportVersatilityCSV=function(){
+  function showVersSaveStatus(message){
+  let status=document.querySelector('#versSaveStatus');
+  if(!status){
+    status=document.createElement('div');
+    status.id='versSaveStatus';
+    status.setAttribute('role','status');
+    status.setAttribute('aria-live','polite');
+    status.style.cssText='margin:12px 0;padding:12px;border:1px solid #16a34a;background:#052e16;color:#bbf7d0;border-radius:12px;font-weight:800';
+    const target=document.querySelector('#versStats');
+    target?.insertAdjacentElement('beforebegin',status);
+  }
+  status.textContent=message;
+  status.hidden=false;
+}
+    function commitStrengths(nextSkills, message){
+  const oldSkills=data.skills;
+  try {
+    data.skills=nextSkills;
+    persist();
+    const check=JSON.parse(localStorage.getItem(KEY)||'null');
+    if(!check || JSON.stringify(check.skills)!==JSON.stringify(nextSkills)){
+      throw new Error('The saved ratings could not be verified on this device');
+    }
+  } catch(e){
+    data.skills=oldSkills;
+    alert('Could not save strength ratings: '+(e?.message||'Storage error')+'. Your previous ratings were kept.');
+    return false;
+  }
+  closeModal();
+  renderVersatility();
+  showVersSaveStatus('✓ Saved: '+message);
+  return true;
+}
+    window.editVersJobRatings=function editRatingsByJob(id) {
+  const job=data.jobs.find(j=>j.id===id);
+  if(!job)return alert('Job not found. Refresh and try again.');
+  const rows=roster().map(m=>'<div class="vers-edit-row"><label for="versWorker_'+m.id+'">'+safe(m.name)+'</label><select id="versWorker_'+m.id+'" data-vers-worker="'+m.id+'">'+ratingOptions(skill(m,job))+'</select></div>').join('');
+  openModal('Job Strength · '+job.name,'<p class="vers-muted">1 Beginner · 2 Learning · 3 Developing · 4 Proficient · 5 Very proficient</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button type="button" class="secondary" id="versCancelChanges">Cancel</button><button type="button" class="primary" id="versSaveChanges">Save Changes</button></div>');
+  document.querySelector('#versCancelChanges').addEventListener('click',closeModal);
+  document.querySelector('#versSaveChanges').addEventListener('click',()=>window.saveVersJobRatings(id));
+};
+    window.saveVersJobRatings=function saveRatingsByJob(id){
+  const job=data.jobs.find(j=>j.id===id);
+  if(!job)return alert('That job no longer exists. Please reopen the editor.');
+  const fields=[...document.querySelectorAll('#modalContent [data-vers-worker]')];
+  if(!fields.length)return alert('No workers found to save. Close and reopen this editor.');
+  const next={...data.skills};
+  for(const field of fields){
+    const member=getMember(field.dataset.versWorker);
+    if(!member)continue;
+    const ratings={...(next[member.id]||{})};
+    if(field.value==='target')ratings[id]='target';
+    else if(/^[1-5]$/.test(field.value))ratings[id]=Number(field.value);
+    else delete ratings[id];
+    next[member.id]=ratings;
+  }
+  commitStrengths(next,'team ratings for '+job.name);
+};
+    window.editVersSkills=function editRatingsByPerson(id){
+  const member=getMember(id);
+  if(!member)return alert('Team member not found. Refresh and try again.');
+  if(!data.jobs.length)return alert('Add at least one job first.');
+  const rows=data.jobs.map(j=>'<div class="vers-edit-row"><label for="versSkill_'+j.id+'">'+safe(j.name)+'</label><select id="versSkill_'+j.id+'" data-vers-job="'+j.id+'">'+ratingOptions(skill(member,j))+'</select></div>').join('');
+  openModal('Team Edit · '+member.name,'<p class="vers-muted">1 Beginner · 2 Learning · 3 Developing · 4 Proficient · 5 Very proficient</p><div class="vers-edit-grid">'+rows+'</div><div class="actions"><button type="button" class="secondary" id="versCancelChanges">Cancel</button><button type="button" class="primary" id="versSaveChanges">Save Changes</button></div>');
+  document.querySelector('#versCancelChanges').addEventListener('click',closeModal);
+  document.querySelector('#versSaveChanges').addEventListener('click',()=>window.saveVersSkills(id));
+};
+    window.saveVersSkills=function saveRatingsByPerson(id){
+  const member=getMember(id);
+  if(!member)return alert('Team member not found. Close and reopen the editor.');
+  const fields=[...document.querySelectorAll('#modalContent [data-vers-job]')];
+  if(!fields.length)return alert('No job ratings found to save. Close and reopen this editor.');
+  const ratings={...(data.skills[id]||{})};
+  for(const field of fields){
+    const job=data.jobs.find(j=>j.id===field.dataset.versJob);
+    if(!job)continue;
+    if(field.value==='target')ratings[job.id]='target';
+    else if(/^[1-5]$/.test(field.value))ratings[job.id]=Number(field.value);
+    else delete ratings[job.id];
+  }
+  commitStrengths({...data.skills,[id]:ratings},'strength levels for '+member.name);
+};
+    window.exportVersatilityCSV=function(){
     const rows=[['Team Member','Crew','Current Station','Job','Strength (1-5)','Level','Suggested for independent coverage']];
     roster().forEach(m=>data.jobs.forEach(j=>{
       const n=strength(m,j);
@@ -316,5 +367,9 @@
   };
 }
   installStrengthRatingV2();
+  const versVersion=document.createElement('div');
+  versVersion.className='vers-muted';
+  versVersion.textContent='Strength Editor v5 · Save confirmation enabled';
+  sec.querySelector('.panel-title')?.appendChild(versVersion);
   renderVersatility();
 })();
