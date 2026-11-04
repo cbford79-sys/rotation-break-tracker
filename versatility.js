@@ -277,7 +277,7 @@
   };
   window.saveVersJobRatings=function(id){
     if(!data.jobs.some(j=>j.id===id))return;
-    $('#modalContent [data-vers-worker]').forEach(el=>{
+    $$('#modalContent [data-vers-worker]').forEach(el=>{
       const m=getMember(el.dataset.versWorker);if(!m)return;
       data.skills[m.id]=data.skills[m.id]||{};
       if(el.value==='target')data.skills[m.id][id]='target';
@@ -295,7 +295,7 @@
   window.saveVersSkills=function(id){
     const m=getMember(id);if(!m)return;
     const result={};
-    $('#modalContent [data-vers-job]').forEach(el=>{
+    $$('#modalContent [data-vers-job]').forEach(el=>{
       if(el.value==='target')result[el.dataset.versJob]='target';
       else if(/^[1-5]$/.test(el.value))result[el.dataset.versJob]=Number(el.value);
     });
